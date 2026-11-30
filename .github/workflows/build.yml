@@ -1,0 +1,87 @@
+name: Build ClipMind AI
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Extract project
+        run: |
+          python -c "import zipfile; zipfile.ZipFile('ClipMindAI_Gemini_FreeTier_GitHub.zip').extractall('src')"
+
+      - name: Prepare Android
+        working-directory: src/ClipMindAI/app
+        run: |
+          flutter create --platforms=android .
+          flutter pub get
+
+      - name: Add Android permissions
+        run: |
+          python src/ClipMindAI/scripts/patch_android.py src/ClipMindAI/app/android/app/src/main/AndroidManifest.xml
+
+      - name: Build APK
+        working-directory: src/ClipMindAI/app
+        run: flutter build apk --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClipMindAI-Android-APK
+          path: src/ClipMindAI/app/build/app/outputs/flutter-apk/app-release.apk
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Extract project
+        shell: pwsh
+        run: |
+          Expand-Archive ClipMindAI_Gemini_FreeTier_GitHub.zip -DestinationPath src
+
+      - name: Download FFmpeg
+        shell: pwsh
+        run: |
+          Invoke-WebRequest 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg
+          $bin = (Get-ChildItem ffmpeg -Recurse -Filter ffmpeg.exe | Select-Object -First 1).DirectoryName
+          "FFMPEG_BIN=$bin" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Build Windows
+        shell: pwsh
+        run: |
+          Set-Location src/ClipMindAI
+          ./scripts/build_windows.ps1
+
+      - name: Package Windows
+        shell: pwsh
+        run: |
+          Compress-Archive -Path 'src/ClipMindAI/app/build/windows/x64/runner/Release/*' -DestinationPath ClipMindAI-Windows-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClipMindAI-Windows-x64
+          path: ClipMindAI-Windows-x64.zip
