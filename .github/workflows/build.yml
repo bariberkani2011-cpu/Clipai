@@ -42,22 +42,24 @@ jobs:
 
       - name: Prepare Android
         working-directory: src/ClipMindAI/app
-        run: |
-          flutter create --platforms=android .
+        run: flutter create --platforms=android .
 
       - name: Install Android SDK 36
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
+          yes | sdkmanager --licenses || true
           sdkmanager --install "platforms;android-36"
 
-      - name: Set Android compileSdk to 36
+      - name: Set compileSdk to 36
         run: |
           python - <<'PY'
           from pathlib import Path
           import re
 
           folder = Path("src/ClipMindAI/app/android/app")
-          files = [folder / "build.gradle", folder / "build.gradle.kts"]
+          files = [
+              folder / "build.gradle.kts",
+              folder / "build.gradle"
+          ]
 
           for p in files:
               if not p.exists():
@@ -65,25 +67,23 @@ jobs:
 
               s = p.read_text(encoding="utf-8")
 
-              patterns = [
-                  (r'(?m)^(\s*)compileSdkVersion\s+.*$', r'\g<1>compileSdkVersion 36'),
-                  (r'(?m)^(\s*)compileSdk\s*=\s*.*$', r'\g<1>compileSdk = 36'),
-                  (r'(?m)^(\s*)compileSdk\s+.*$', r'\g<1>compileSdk 36')
-              ]
+              if p.name.endswith(".kts"):
+                  pattern = r'(?m)^(\s*)compileSdk\s*(?:=\s*)?.*$'
+                  replacement = r'\g<1>compileSdk = 36'
+              else:
+                  pattern = r'(?m)^(\s*)compileSdk(?:Version)?\s+.*$'
+                  replacement = r'\g<1>compileSdk 36'
 
-              changed = False
-              for pattern, replacement in patterns:
-                  s, count = re.subn(pattern, replacement, s)
-                  if count:
-                      changed = True
-                      break
+              updated, count = re.subn(pattern, replacement, s, count=1)
 
-              if changed:
-                  p.write_text(s, encoding="utf-8")
-                  print("Updated:", p)
+              if count:
+                  p.write_text(updated, encoding="utf-8")
+                  print("SUCCESS: compileSdk 36 set in", p)
                   break
           else:
-              raise SystemExit("Could not find compileSdk in Android Gradle files")
+              raise SystemExit("ERROR: compileSdk declaration not found")
+
+          PY
 
       - name: Get Flutter dependencies
         working-directory: src/ClipMindAI/app
