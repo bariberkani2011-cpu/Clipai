@@ -1,3 +1,4 @@
+
 name: Build ClipMind AI
 
 on:
@@ -8,6 +9,7 @@ permissions:
 
 jobs:
   android:
+    name: Build Android APK
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,13 +27,26 @@ jobs:
         run: |
           python -c "import zipfile; zipfile.ZipFile('ClipMindAI_Gemini_FreeTier_GitHub.zip').extractall('src')"
 
+      - name: Fix Dart ApiError
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("src/ClipMindAI/app/lib/screens.dart")
+          s = p.read_text(encoding="utf-8")
+          old = """throw ApiError('File is larger than the engine limit (${h['max_upload_mb']} MB).');"""
+          new = """throw ApiError(413, 'File is larger than the engine limit (${h['max_upload_mb']} MB).');"""
+          if old not in s:
+              raise SystemExit("ApiError source line not found")
+          p.write_text(s.replace(old, new), encoding="utf-8")
+          PY
+
       - name: Prepare Android
         working-directory: src/ClipMindAI/app
         run: |
           flutter create --platforms=android .
           flutter pub get
 
-      - name: Add Android permissions
+      - name: Patch Android permissions
         run: |
           python src/ClipMindAI/scripts/patch_android.py src/ClipMindAI/app/android/app/src/main/AndroidManifest.xml
 
@@ -45,6 +60,7 @@ jobs:
           path: src/ClipMindAI/app/build/app/outputs/flutter-apk/app-release.apk
 
   windows:
+    name: Build Windows EXE
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -62,6 +78,20 @@ jobs:
         run: |
           Expand-Archive ClipMindAI_Gemini_FreeTier_GitHub.zip -DestinationPath src
 
+      - name: Fix Dart ApiError
+        shell: pwsh
+        run: |
+          @'
+          from pathlib import Path
+          p = Path("src/ClipMindAI/app/lib/screens.dart")
+          s = p.read_text(encoding="utf-8")
+          old = """throw ApiError('File is larger than the engine limit (${h['max_upload_mb']} MB).');"""
+          new = """throw ApiError(413, 'File is larger than the engine limit (${h['max_upload_mb']} MB).');"""
+          if old not in s:
+              raise SystemExit("ApiError source line not found")
+          p.write_text(s.replace(old, new), encoding="utf-8")
+          '@ | python -
+
       - name: Download FFmpeg
         shell: pwsh
         run: |
@@ -70,7 +100,7 @@ jobs:
           $bin = (Get-ChildItem ffmpeg -Recurse -Filter ffmpeg.exe | Select-Object -First 1).DirectoryName
           "FFMPEG_BIN=$bin" | Out-File -FilePath $env:GITHUB_ENV -Append
 
-      - name: Build Windows
+      - name: Build Windows app and engine
         shell: pwsh
         run: |
           Set-Location src/ClipMindAI
@@ -79,7 +109,7 @@ jobs:
       - name: Package Windows
         shell: pwsh
         run: |
-          Compress-Archive -Path 'src/ClipMindAI/app/build/windows/x64/runner/Release/*' -DestinationPath ClipMindAI-Windows-x64.zip
+          Compress-Archive -Path 'src/ClipMindAI/app/build/windows/x64/runner/Release/*' -DestinationPath ClipMindAI-Windows-x64.zip -Force
 
       - uses: actions/upload-artifact@v4
         with:
