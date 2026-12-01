@@ -11,21 +11,28 @@ jobs:
   android:
     name: Build Android APK
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: subosito/flutter-action@v2
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
         with:
           channel: stable
 
-      # FIX: Install Android SDK tools and sdkmanager
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+          packages: 'platform-tools platforms;android-36'
 
       - name: Extract project
         run: |
@@ -35,23 +42,26 @@ jobs:
         run: |
           python - <<'PY'
           from pathlib import Path
+
           p = Path("src/ClipMindAI/app/lib/screens.dart")
           s = p.read_text(encoding="utf-8")
+
           old = """throw ApiError('File is larger than the engine limit (${h['max_upload_mb']} MB).');"""
           new = """throw ApiError(413, 'File is larger than the engine limit (${h['max_upload_mb']} MB).');"""
-          if old not in s:
+
+          if old in s:
+              s = s.replace(old, new)
+              p.write_text(s, encoding="utf-8")
+              print("ApiError fixed")
+          elif new in s:
+              print("ApiError already fixed")
+          else:
               raise SystemExit("ApiError source line not found")
-          p.write_text(s.replace(old, new), encoding="utf-8")
           PY
 
       - name: Prepare Android
         working-directory: src/ClipMindAI/app
         run: flutter create --platforms=android .
-
-      - name: Install Android SDK 36
-        run: |
-          yes | sdkmanager --licenses || true
-          sdkmanager --install "platforms;android-36" "platform-tools"
 
       - name: Set compileSdk to 36
         run: |
@@ -78,14 +88,16 @@ jobs:
                   pattern = r'(?m)^(\s*)compileSdk(?:Version)?\s+.*$'
                   replacement = r'\g<1>compileSdk 36'
 
-              updated, count = re.subn(pattern, replacement, s, count=1)
+              updated, count = re.subn(
+                  pattern, replacement, s, count=1
+              )
 
               if count:
                   p.write_text(updated, encoding="utf-8")
-                  print("SUCCESS: compileSdk 36 set in", p)
+                  print("compileSdk 36 configured")
                   break
           else:
-              raise SystemExit("ERROR: compileSdk declaration not found")
+              raise SystemExit("compileSdk declaration not found")
           PY
 
       - name: Get Flutter dependencies
@@ -100,7 +112,8 @@ jobs:
         working-directory: src/ClipMindAI/app
         run: flutter build apk --release
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
         with:
           name: ClipMindAI-Android-APK
           path: src/ClipMindAI/app/build/app/outputs/flutter-apk/app-release.apk
@@ -108,14 +121,18 @@ jobs:
   windows:
     name: Build Windows EXE
     runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      - uses: subosito/flutter-action@v2
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
         with:
           channel: stable
 
@@ -129,13 +146,21 @@ jobs:
         run: |
           @'
           from pathlib import Path
+
           p = Path("src/ClipMindAI/app/lib/screens.dart")
           s = p.read_text(encoding="utf-8")
+
           old = """throw ApiError('File is larger than the engine limit (${h['max_upload_mb']} MB).');"""
           new = """throw ApiError(413, 'File is larger than the engine limit (${h['max_upload_mb']} MB).');"""
-          if old not in s:
+
+          if old in s:
+              s = s.replace(old, new)
+              p.write_text(s, encoding="utf-8")
+              print("ApiError fixed")
+          elif new in s:
+              print("ApiError already fixed")
+          else:
               raise SystemExit("ApiError source line not found")
-          p.write_text(s.replace(old, new), encoding="utf-8")
           '@ | python -
 
       - name: Download FFmpeg
@@ -157,7 +182,8 @@ jobs:
         run: |
           Compress-Archive -Path 'src/ClipMindAI/app/build/windows/x64/runner/Release/*' -DestinationPath ClipMindAI-Windows-x64.zip -Force
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload Windows EXE
+        uses: actions/upload-artifact@v4
         with:
           name: ClipMindAI-Windows-x64
           path: ClipMindAI-Windows-x64.zip
