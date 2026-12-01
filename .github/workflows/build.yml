@@ -23,6 +23,10 @@ jobs:
         with:
           channel: stable
 
+      # FIX: Install Android SDK tools and sdkmanager
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Extract project
         run: |
           python -c "import zipfile; zipfile.ZipFile('ClipMindAI_Gemini_FreeTier_GitHub.zip').extractall('src')"
@@ -47,7 +51,7 @@ jobs:
       - name: Install Android SDK 36
         run: |
           yes | sdkmanager --licenses || true
-          sdkmanager --install "platforms;android-36"
+          sdkmanager --install "platforms;android-36" "platform-tools"
 
       - name: Set compileSdk to 36
         run: |
@@ -82,7 +86,6 @@ jobs:
                   break
           else:
               raise SystemExit("ERROR: compileSdk declaration not found")
-
           PY
 
       - name: Get Flutter dependencies
