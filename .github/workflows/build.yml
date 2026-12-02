@@ -97,17 +97,17 @@ jobs:
               Path("android/app/build.gradle"),
           ]
 
-          gradle_file = next((p for p in candidates if p.is_file()), None)
+          gradle_file = next(
+              (p for p in candidates if p.is_file()),
+              None
+          )
 
           if gradle_file is None:
-              raise SystemExit("Android app Gradle file not found.")
+              raise SystemExit("Android Gradle file not found.")
 
           content = gradle_file.read_text(encoding="utf-8")
 
-          pattern = r'(?m)^(\s*)compileSdk(?:Version)?\s*(?:=\s*)?\d+'
-
-          if not re.search(pattern, content):
-              raise SystemExit("compileSdk declaration not found.")
+          pattern = r'(?m)^(\s*)compileSdk(?:Version)?\b.*$'
 
           if gradle_file.suffix == ".kts":
               replacement = r'\g<1>compileSdk = 36'
@@ -121,12 +121,19 @@ jobs:
               count=1
           )
 
+          if count == 0:
+              raise SystemExit(
+                  "Could not find compileSdk declaration. "
+                  "Check the Android Gradle file."
+              )
+
           gradle_file.write_text(updated, encoding="utf-8")
 
-          print(f"Updated {gradle_file} to SDK 36.")
-          print("Compile SDK configuration verified.")
+          print("compileSdk successfully changed to 36.")
+          print("Gradle file:", gradle_file)
           PY
 
+          echo "Checking compileSdk configuration:"
           grep -n "compileSdk" android/app/build.gradle*
 
       - name: Get Flutter dependencies
@@ -137,7 +144,12 @@ jobs:
         run: |
           set -e
           MANIFEST="src/ClipMindAI/app/android/app/src/main/AndroidManifest.xml"
-          test -f "$MANIFEST"
+
+          if [ ! -f "$MANIFEST" ]; then
+            echo "AndroidManifest.xml not found."
+            exit 1
+          fi
+
           python src/ClipMindAI/scripts/patch_android.py "$MANIFEST"
 
       - name: Build release APK
@@ -147,7 +159,12 @@ jobs:
       - name: Verify APK
         run: |
           APK="src/ClipMindAI/app/build/app/outputs/flutter-apk/app-release.apk"
-          test -f "$APK"
+
+          if [ ! -f "$APK" ]; then
+            echo "APK was not generated."
+            exit 1
+          fi
+
           ls -lh "$APK"
           echo "APK generated successfully."
 
