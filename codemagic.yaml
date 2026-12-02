@@ -1,0 +1,96 @@
+workflows:
+  android-apk:
+    name: Build ClipMind AI Android APK
+    max_build_duration: 60
+    environment:
+      flutter: stable
+      vars:
+        ANDROID_COMPILE_SDK: "36"
+    scripts:
+      - name: Extract ClipMind AI project
+        script: |
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+
+          archive = Path("ClipMindAI_Gemini_FreeTier_GitHub.zip")
+          if not archive.is_file():
+              raise SystemExit("Project ZIP file not found.")
+
+          with zipfile.ZipFile(archive) as z:
+              z.extractall("src")
+          print("Project extracted successfully.")
+          PY
+
+      - name: Fix Dart ApiError
+        script: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("src/ClipMindAI/app/lib/screens.dart")
+          content = p.read_text(encoding="utf-8")
+
+          old = "ApiError('File is larger than the engine limit"
+          new = "ApiError(413, 'File is larger than the engine limit"
+
+          if old in content:
+              content = content.replace(old, new, 1)
+              p.write_text(content, encoding="utf-8")
+              print("ApiError fixed.")
+          elif new in content:
+              print("ApiError already fixed.")
+          else:
+              raise SystemExit("Upload-limit ApiError statement not found.")
+          PY
+
+      - name: Prepare Android project & dependencies
+        script: |
+          cd src/ClipMindAI/app
+          flutter create --platforms=android .
+          flutter pub get
+
+      - name: Configure Android compile SDK
+        script: |
+          cd src/ClipMindAI/app
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          app_candidates = [
+              Path("android/app/build.gradle.kts"),
+              Path("android/app/build.gradle"),
+          ]
+          app_gradle = next((p for p in app_candidates if p.is_file()), None)
+          if app_gradle is None:
+              raise SystemExit("Android app Gradle file not found.")
+
+          content = app_gradle.read_text(encoding="utf-8")
+          pattern = r'(?m)^(\s*)(?:compileSdk|compileSdkVersion)\b.*$'
+          replacement = (
+              r'\g<1>compileSdk = 36'
+              if app_gradle.suffix == ".kts"
+              else r'\g<1>compileSdk 36'
+          )
+          updated, count = re.subn(pattern, replacement, content, count=1)
+          if count == 0:
+              raise SystemExit("Could not find compileSdk declaration.")
+
+          app_gradle.write_text(updated, encoding="utf-8")
+          print("Updated:", app_gradle)
+          PY
+
+      - name: Patch Android permissions
+        script: |
+          MANIFEST="src/ClipMindAI/app/android/app/src/main/AndroidManifest.xml"
+          if [ ! -f "$MANIFEST" ]; then
+            echo "AndroidManifest.xml not found."
+            exit 1
+          fi
+          python3 src/ClipMindAI/scripts/patch_android.py "$MANIFEST"
+
+      - name: Build release APK
+        script: |
+          cd src/ClipMindAI/app
+          flutter build apk --release
+    artifacts:
+      - src/ClipMindAI/app/build/app/outputs/flutter-apk/app-release.apk
