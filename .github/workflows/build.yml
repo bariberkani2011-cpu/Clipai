@@ -91,49 +91,73 @@ jobs:
           from pathlib import Path
           import re
 
-          candidates = [
+          # 1) تحديث android/app/build.gradle أو build.gradle.kts
+          app_candidates = [
               Path("android/app/build.gradle.kts"),
               Path("android/app/build.gradle"),
           ]
+          app_gradle = next((p for p in app_candidates if p.is_file()), None)
+          if app_gradle is None:
+              raise SystemExit("Android app Gradle file not found.")
 
-          gradle_file = next(
-              (p for p in candidates if p.is_file()),
-              None
-          )
-
-          if gradle_file is None:
-              raise SystemExit("Android Gradle file not found.")
-
-          content = gradle_file.read_text(encoding="utf-8")
-
+          content = app_gradle.read_text(encoding="utf-8")
           pattern = r'(?m)^(\s*)(?:compileSdk|compileSdkVersion)\b.*$'
-
-          if gradle_file.suffix == ".kts":
-              replacement = r'\g<1>compileSdk = 36'
-          else:
-              replacement = r'\g<1>compileSdk 36'
-
-          updated, count = re.subn(
-              pattern,
-              replacement,
-              content,
-              count=1
+          replacement = (
+              r'\g<1>compileSdk = 36'
+              if app_gradle.suffix == ".kts"
+              else r'\g<1>compileSdk 36'
           )
-
+          updated, count = re.subn(pattern, replacement, content, count=1)
           if count == 0:
-              raise SystemExit(
-                  "Could not find compileSdk declaration. "
-                  "Check the Android Gradle file."
-              )
+              raise SystemExit("Could not find compileSdk declaration in app Gradle file.")
 
-          gradle_file.write_text(updated, encoding="utf-8")
+          app_gradle.write_text(updated, encoding="utf-8")
+          print("Updated app gradle:", app_gradle)
 
-          print("compileSdk successfully changed to 36.")
-          print("Gradle file:", gradle_file)
+          # 2) إجبار جميع مكتبات/إضافات Gradle الفرعية (مثل file_picker) على compileSdk 36
+          root_groovy = Path("android/build.gradle")
+          root_kts = Path("android/build.gradle.kts")
+
+          force_block_groovy = """
+subprojects {
+    afterEvaluate { project ->
+        if (project.hasProperty('android')) {
+            project.android {
+                compileSdk 36
+            }
+        }
+    }
+}
+"""
+          force_block_kts = """
+subprojects {
+    afterEvaluate {
+        val androidExt = extensions.findByName("android")
+        if (androidExt != null) {
+            try {
+                val method = androidExt.javaClass.getMethod("setCompileSdk", Int::class.javaPrimitiveType)
+                method.invoke(androidExt, 36)
+            } catch (_: Exception) {
+            }
+        }
+    }
+}
+"""
+
+          if root_groovy.is_file():
+              rc = root_groovy.read_text(encoding="utf-8")
+              if "subprojects {" not in rc or "compileSdk 36" not in rc:
+                  root_groovy.write_text(rc + "\n" + force_block_groovy, encoding="utf-8")
+                  print("Added subprojects compileSdk 36 hook to android/build.gradle")
+          elif root_kts.is_file():
+              rc = root_kts.read_text(encoding="utf-8")
+              if "subprojects {" not in rc or "setCompileSdk" not in rc:
+                  root_kts.write_text(rc + "\n" + force_block_kts, encoding="utf-8")
+                  print("Added subprojects compileSdk 36 hook to android/build.gradle.kts")
           PY
 
           echo "Checking compileSdk configuration:"
-          grep -n -E "compileSdk|targetSdk" android/app/build.gradle*
+          grep -rn "compileSdk" android/
 
       - name: Get Flutter dependencies
         working-directory: src/ClipMindAI/app
