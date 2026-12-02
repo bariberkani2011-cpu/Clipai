@@ -42,8 +42,8 @@ jobs:
 
           archive = Path("ClipMindAI_Gemini_FreeTier_GitHub.zip")
 
-          if not archive.exists():
-              raise SystemExit("Project ZIP file not found in repository root.")
+          if not archive.is_file():
+              raise SystemExit("Project ZIP file not found.")
 
           with zipfile.ZipFile(archive) as z:
               z.extractall("src")
@@ -53,6 +53,7 @@ jobs:
 
       - name: Verify project files
         run: |
+          set -e
           test -f src/ClipMindAI/app/pubspec.yaml
           test -f src/ClipMindAI/app/lib/screens.dart
           test -f src/ClipMindAI/app/lib/api.dart
@@ -64,68 +65,69 @@ jobs:
           from pathlib import Path
 
           p = Path("src/ClipMindAI/app/lib/screens.dart")
-          lines = p.read_text(encoding="utf-8").splitlines(keepends=True)
+          content = p.read_text(encoding="utf-8")
 
-          found = False
+          old = "ApiError('File is larger than the engine limit"
+          new = "ApiError(413, 'File is larger than the engine limit"
 
-          for i, line in enumerate(lines):
-              if "throw ApiError(" in line and "File is larger than the engine limit" in line:
-                  if "ApiError(413," not in line:
-                      lines[i] = line.replace("ApiError(", "ApiError(413, ", 1)
-                  found = True
-                  break
-
-          if not found:
-              raise SystemExit("Could not find the upload-limit ApiError line.")
-
-          p.write_text("".join(lines), encoding="utf-8")
-          print("ApiError checked and fixed.")
+          if old in content:
+              content = content.replace(old, new, 1)
+              p.write_text(content, encoding="utf-8")
+              print("ApiError fixed.")
+          elif new in content:
+              print("ApiError already fixed.")
+          else:
+              raise SystemExit("Upload-limit ApiError statement not found.")
           PY
 
       - name: Prepare Android project
         working-directory: src/ClipMindAI/app
-        run: flutter create --platforms=android .
+        run: |
+          flutter create --platforms=android .
 
       - name: Configure Android compile SDK
+        working-directory: src/ClipMindAI/app
         run: |
           python - <<'PY'
           from pathlib import Path
           import re
 
-          folder = Path("src/ClipMindAI/app/android/app")
-
-          files = [
-              folder / "build.gradle.kts",
-              folder / "build.gradle"
+          candidates = [
+              Path("android/app/build.gradle.kts"),
+              Path("android/app/build.gradle"),
           ]
 
-          for p in files:
-              if not p.exists():
-                  continue
+          gradle_file = next((p for p in candidates if p.is_file()), None)
 
-              content = p.read_text(encoding="utf-8")
+          if gradle_file is None:
+              raise SystemExit("Android app Gradle file not found.")
 
-              if p.name.endswith(".kts"):
-                  pattern = r'(?m)^(\s*)compileSdk\s*(?:=\s*)?.*$'
-                  replacement = r'\g<1>compileSdk = 36'
-              else:
-                  pattern = r'(?m)^(\s*)compileSdk(?:Version)?\s+.*$'
-                  replacement = r'\g<1>compileSdk 36'
+          content = gradle_file.read_text(encoding="utf-8")
 
-              updated, count = re.subn(
-                  pattern,
-                  replacement,
-                  content,
-                  count=1
-              )
+          pattern = r'(?m)^(\s*)compileSdk(?:Version)?\s*(?:=\s*)?\d+'
 
-              if count:
-                  p.write_text(updated, encoding="utf-8")
-                  print(f"Configured compileSdk 36 in {p}")
-                  break
+          if not re.search(pattern, content):
+              raise SystemExit("compileSdk declaration not found.")
+
+          if gradle_file.suffix == ".kts":
+              replacement = r'\g<1>compileSdk = 36'
           else:
-              raise SystemExit("Could not find Android compileSdk declaration.")
+              replacement = r'\g<1>compileSdk 36'
+
+          updated, count = re.subn(
+              pattern,
+              replacement,
+              content,
+              count=1
+          )
+
+          gradle_file.write_text(updated, encoding="utf-8")
+
+          print(f"Updated {gradle_file} to SDK 36.")
+          print("Compile SDK configuration verified.")
           PY
+
+          grep -n "compileSdk" android/app/build.gradle*
 
       - name: Get Flutter dependencies
         working-directory: src/ClipMindAI/app
@@ -133,8 +135,10 @@ jobs:
 
       - name: Patch Android permissions
         run: |
-          python src/ClipMindAI/scripts/patch_android.py \
-            src/ClipMindAI/app/android/app/src/main/AndroidManifest.xml
+          set -e
+          MANIFEST="src/ClipMindAI/app/android/app/src/main/AndroidManifest.xml"
+          test -f "$MANIFEST"
+          python src/ClipMindAI/scripts/patch_android.py "$MANIFEST"
 
       - name: Build release APK
         working-directory: src/ClipMindAI/app
@@ -142,7 +146,9 @@ jobs:
 
       - name: Verify APK
         run: |
-          test -f src/ClipMindAI/app/build/app/outputs/flutter-apk/app-release.apk
+          APK="src/ClipMindAI/app/build/app/outputs/flutter-apk/app-release.apk"
+          test -f "$APK"
+          ls -lh "$APK"
           echo "APK generated successfully."
 
       - name: Upload APK
