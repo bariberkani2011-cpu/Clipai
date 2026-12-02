@@ -31,7 +31,7 @@ jobs:
         with:
           accept-android-sdk-licenses: true
           log-accepted-android-sdk-licenses: false
-          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+          packages: 'platform-tools platforms;android-36 platforms;android-37 build-tools;36.0.0'
 
       - name: Extract ClipMind AI project
         run: |
@@ -84,6 +84,12 @@ jobs:
         run: |
           flutter create --platforms=android .
 
+      - name: Upgrade Flutter dependencies
+        working-directory: src/ClipMindAI/app
+        run: |
+          flutter pub upgrade
+          flutter pub get
+
       - name: Configure Android compile SDK
         working-directory: src/ClipMindAI/app
         run: |
@@ -91,7 +97,6 @@ jobs:
           from pathlib import Path
           import re
 
-          # 1) تحديث android/app/build.gradle أو build.gradle.kts
           app_candidates = [
               Path("android/app/build.gradle.kts"),
               Path("android/app/build.gradle"),
@@ -114,54 +119,51 @@ jobs:
           app_gradle.write_text(updated, encoding="utf-8")
           print("Updated app gradle:", app_gradle)
 
-          # 2) إجبار جميع مكتبات/إضافات Gradle الفرعية (مثل file_picker) على compileSdk 36
           root_groovy = Path("android/build.gradle")
           root_kts = Path("android/build.gradle.kts")
 
-          force_block_groovy = """
-subprojects {
-    afterEvaluate { project ->
-        if (project.hasProperty('android')) {
-            project.android {
-                compileSdk 36
+          hook_groovy = """
+gradle.projectsLoaded {
+    rootProject.allprojects {
+        afterEvaluate { project ->
+            if (project.hasProperty('android')) {
+                project.android {
+                    compileSdk 36
+                }
             }
         }
     }
 }
 """
-          force_block_kts = """
-subprojects {
-    afterEvaluate {
-        val androidExt = extensions.findByName("android")
-        if (androidExt != null) {
-            try {
-                val method = androidExt.javaClass.getMethod("setCompileSdk", Int::class.javaPrimitiveType)
-                method.invoke(androidExt, 36)
-            } catch (_: Exception) {
+          hook_kts = """
+gradle.projectsLoaded {
+    rootProject.allprojects {
+        afterEvaluate {
+            val androidExt = extensions.findByName("android")
+            if (androidExt != null) {
+                runCatching {
+                    val m = androidExt.javaClass.getMethod("setCompileSdk", Int::class.javaPrimitiveType)
+                    m.invoke(androidExt, 36)
+                }
             }
         }
     }
 }
 """
-
           if root_groovy.is_file():
               rc = root_groovy.read_text(encoding="utf-8")
-              if "subprojects {" not in rc or "compileSdk 36" not in rc:
-                  root_groovy.write_text(rc + "\n" + force_block_groovy, encoding="utf-8")
-                  print("Added subprojects compileSdk 36 hook to android/build.gradle")
+              if "gradle.projectsLoaded" not in rc:
+                  root_groovy.write_text(rc + "\n" + hook_groovy, encoding="utf-8")
+                  print("Added gradle.projectsLoaded hook to android/build.gradle")
           elif root_kts.is_file():
               rc = root_kts.read_text(encoding="utf-8")
-              if "subprojects {" not in rc or "setCompileSdk" not in rc:
-                  root_kts.write_text(rc + "\n" + force_block_kts, encoding="utf-8")
-                  print("Added subprojects compileSdk 36 hook to android/build.gradle.kts")
+              if "gradle.projectsLoaded" not in rc:
+                  root_kts.write_text(rc + "\n" + hook_kts, encoding="utf-8")
+                  print("Added gradle.projectsLoaded hook to android/build.gradle.kts")
           PY
 
-          echo "Checking compileSdk configuration:"
-          grep -rn "compileSdk" android/
-
-      - name: Get Flutter dependencies
-        working-directory: src/ClipMindAI/app
-        run: flutter pub get
+          echo "=== App gradle compileSdk ==="
+          grep -n "compileSdk" android/app/build.gradle* || true
 
       - name: Patch Android permissions
         run: |
