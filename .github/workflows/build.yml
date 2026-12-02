@@ -1,4 +1,3 @@
-
 name: Build ClipMind AI Android APK
 
 on:
@@ -107,7 +106,7 @@ jobs:
 
           content = gradle_file.read_text(encoding="utf-8")
 
-          pattern = r'(?m)^(\s*)compileSdk(?:Version)?\b.*$'
+          pattern = r'(?m)^(\s*)(?:compileSdk|compileSdkVersion)\b.*$'
 
           if gradle_file.suffix == ".kts":
               replacement = r'\g<1>compileSdk = 36'
@@ -134,7 +133,7 @@ jobs:
           PY
 
           echo "Checking compileSdk configuration:"
-          grep -n "compileSdk" android/app/build.gradle*
+          grep -n -E "compileSdk|targetSdk" android/app/build.gradle*
 
       - name: Get Flutter dependencies
         working-directory: src/ClipMindAI/app
